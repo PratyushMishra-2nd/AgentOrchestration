@@ -2,12 +2,15 @@
 
 **Goal:** <the outcome, in one or two sentences, and why it's wanted>
 
+**Work in:** <this agent's worktree path; run every command from there>
+
 **Files you own:** <same globs as orchestration.json>
 Change nothing else. If the task needs another file changed, stop and report which one and why.
 
 **Do not touch:** <frozen files, shared config, anything another agent owns>
 
-**Interface:** <exact signatures, routes, types or file formats shared with other parts. These are fixed.>
+**Interface:** <exact signatures, routes, types or file formats shared with other parts. These are fixed. Name the frozen
+file that holds them, if there is one. If the interface turns out to be wrong, stop and say so.>
 
 **Read first:** <paths, not pasted contents>
 

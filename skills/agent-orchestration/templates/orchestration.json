@@ -4,5 +4,6 @@
     "ui": { "owns": ["src/ui/**", "tests/ui/**"] }
   },
   "frozen": ["src/types/contract.ts", "package.json"],
-  "verify": ["npm test", "npm run build"]
+  "verify": ["npm test", "npm run build"],
+  "verify_timeout": 600
 }
