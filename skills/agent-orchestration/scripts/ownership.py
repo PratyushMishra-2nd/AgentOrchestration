@@ -14,6 +14,7 @@ Exit codes: 0 clean, 1 problems found, 2 cannot run (bad plan, no snapshot, not 
 This catches accidents. It is not a sandbox: an agent with a shell can write anywhere its user can.
 """
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -32,6 +33,8 @@ SNAPSHOT = "orchestration-snapshot.json"
 BACKUPS = "orchestration-backups"  # named by content hash
 LOGS = "orchestration-logs"
 REPORT = "orchestration-report.json"
+LOCK = "orchestration.lock"
+LOCK_WAIT = 60
 MAX_BACKUP = 20 * 1024 * 1024
 DEFAULT_TIMEOUT = 600
 # Git-ignored paths that tools rewrite all the time. Other ignored files, such as .env, are watched.
@@ -84,6 +87,43 @@ def write_json(path, data):
     except BaseException:
         os.unlink(tmp)
         raise
+
+
+@contextlib.contextmanager
+def locked(root):
+    """Let one command at a time change the snapshot. The system drops the lock if the process dies."""
+    with open(os.path.join(common_dir(root), LOCK), "a+b") as f:
+        if os.name == "nt":
+            import msvcrt
+
+            def take():
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+
+            def drop():
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            def take():
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def drop():
+                fcntl.flock(f, fcntl.LOCK_UN)
+        deadline = time.monotonic() + LOCK_WAIT
+        while True:
+            try:
+                take()
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise Fail(f"another ownership.py command has been running for over {LOCK_WAIT}s; try again later")
+                time.sleep(0.1)
+        try:
+            yield
+        finally:
+            drop()
 
 
 def digest(root, path):
@@ -317,6 +357,18 @@ def back_up(root, path, h):
     return True
 
 
+def discard_worktree(root, path):
+    """Remove a worktree this run just created. Returns False if something is left."""
+    # Not `git worktree remove` on the full folder: on Windows it can follow links a checkout hook made and empty
+    # their targets. rmtree removes links without following them, then git only has to forget the entry.
+    shutil.rmtree(path, ignore_errors=True)
+    if os.path.lexists(path):
+        return False
+    with contextlib.suppress(Fail):  # git may have already forgotten it
+        git(root, "worktree", "remove", "--force", path)
+    return True
+
+
 def agent_tree(tree, base):
     """Store the worktree's current state as a git tree, without touching the agent's own index."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -412,11 +464,16 @@ def cmd_snapshot(root, args):
         for path in trees.values():
             if os.path.exists(path):
                 raise Fail(f"{path} already exists; remove that worktree first")
+    try:
         for path in trees.values():
             git(root, "worktree", "add", "--detach", path, base)
-    write_json(os.path.join(state, SNAPSHOT), {
-        "base": base, "root": root, "plan": plan_hash, "dirty": dirty, "ignored": ignored, "worktrees": trees,
-        "accepted": {}})
+        write_json(os.path.join(state, SNAPSHOT), {
+            "base": base, "root": root, "plan": plan_hash, "dirty": dirty, "ignored": ignored, "worktrees": trees,
+            "accepted": {}})
+    except BaseException:
+        # All worktrees or none: a leftover one would block the next try.
+        show("Could not remove:", [p for p in trees.values() if not discard_worktree(root, p)])
+        raise
     print(f"Snapshot taken at {base[:10]}: {len(dirty)} uncommitted and {len(ignored)} git-ignored file(s) recorded.")
     show("Worktrees, one per agent:", [f"{n}: {p}" for n, p in trees.items()])
     return 0
@@ -498,8 +555,12 @@ def cmd_accept(root, args):
         try:
             git_bytes(main, "apply", "--whitespace=nowarn", "-", stdin=patch)  # all or nothing
         except Fail as e:
-            print(f"Rejected. {args.name}'s changes don't apply, so nothing was brought in:\n{e}")
-            return 1
+            try:  # an earlier accept may have been stopped after applying, before it was recorded
+                git_bytes(main, "apply", "--check", "--reverse", "-", stdin=patch)
+            except Fail:
+                print(f"Rejected. {args.name}'s changes don't apply, so nothing was brought in:\n{e}")
+                return 1
+            print(f"{args.name}'s changes were already here.")
         print(f"Accepted {len(changed)} file(s) from {args.name}, uncommitted in {main}:")
         print("\n".join("  " + p for p in changed))
     snap["accepted"][args.name] = now
@@ -626,7 +687,9 @@ def main(argv=None):
     add("restore", cmd_restore).add_argument("path", help="path relative to the repo root")
     args = ap.parse_args(argv)
     try:
-        return args.fn(toplevel(os.getcwd()), args)
+        root = toplevel(os.getcwd())
+        with locked(root) if args.fn in (cmd_snapshot, cmd_accept, cmd_restore) else contextlib.nullcontext():
+            return args.fn(root, args)
     except Fail as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -169,7 +169,7 @@ together**. The script can't judge whether that test is any good. That part is s
 
 ## Tested how
 
-- **30 automated tests** ([`tests/`](tests/)), run by CI on Linux, macOS and Windows with Python 3.10 and 3.13. The
+- **36 automated tests** ([`tests/`](tests/)), run by CI on Linux, macOS and Windows with Python 3.10 and 3.13. The
   overlap check is compared with brute force on random patterns.
 - **Three live runs in Claude Code**, all on toy projects. In the latest, two agents built two halves of one feature;
   a planted edit to `package.json` was rejected, then the corrected work was accepted and passed its integration test.

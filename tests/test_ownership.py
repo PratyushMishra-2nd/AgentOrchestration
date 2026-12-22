@@ -89,6 +89,22 @@ class Shared(Repo):
                 f.write(bad)
             self.assertIn("damaged", self.run_it("check", want=2))
 
+    def test_unusual_repo_states(self):
+        self.git("checkout", "-q", "-b", "other")
+        self.write("notes.md", "other\n")
+        self.git("commit", "-qam", "other")
+        self.git("checkout", "-q", "-")
+        self.write("notes.md", "main\n")
+        self.git("commit", "-qam", "main")
+        subprocess.run(["git", "merge", "other"], cwd=self.root, capture_output=True)  # stops on a conflict
+        self.run_it("snapshot", want=0)
+        self.assertIn("0 file(s)", self.run_it("check", want=0))
+        self.write("notes.md", "resolved by an agent\n")
+        self.assertIn("notes.md: owned by nobody", self.run_it("check", want=1))
+        self.git("checkout", "-q", "--orphan", "empty", "-f")
+        self.git("update-ref", "-d", "refs/heads/empty")
+        self.assertIn("error:", self.run_it("snapshot", "--replace", want=2))
+
     def test_ignored_files_are_watched(self):
         self.write(".gitignore", ".env\nnode_modules/\nlocal/\ntmp/\n")
         self.git("add", ".gitignore")
