@@ -1,0 +1,11 @@
+{
+  "name": "agent-orchestration",
+  "owner": { "name": "Pratyush Mishra" },
+  "plugins": [
+    {
+      "name": "agent-orchestration",
+      "source": "./",
+      "description": "Split work across coding agents by file ownership, brief them properly, and check what they did against git."
+    }
+  ]
+}

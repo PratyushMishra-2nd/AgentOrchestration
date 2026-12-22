@@ -1,0 +1,8 @@
+{
+  "name": "agent-orchestration",
+  "version": "0.1.0",
+  "description": "Split work across coding agents by file ownership, brief them properly, and check what they did against git.",
+  "author": { "name": "Pratyush Mishra" },
+  "license": "MIT",
+  "keywords": ["subagents", "orchestration", "code-review", "red-team"]
+}
